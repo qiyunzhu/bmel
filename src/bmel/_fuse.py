@@ -206,6 +206,11 @@ def _fuse_topologies(
 ) -> tuple[np.ndarray, np.ndarray, dict]:
     """Core rooting-invariant BME Tree-Fusing engine on flattened topologies."""
     tol = _parse_tol(tol)
+    if isinstance(max_rounds, (bool, np.bool_)):
+        raise TypeError("`max_rounds` must be a non-negative integer.")
+    max_rounds_i = int(max_rounds)
+    if max_rounds_i < 0:
+        raise ValueError(f"`max_rounds` must be >= 0, got {max_rounds!r}.")
     if len(topos) < 1:
         raise ValueError("`trees` must contain at least one tree.")
 
@@ -234,7 +239,7 @@ def _fuse_topologies(
     for L_k, k, *_ in evals:
         input_lengths[k] = float(L_k)
 
-    if len(topos) == 1 or m < 5:
+    if len(topos) == 1 or m < 5 or max_rounds_i == 0:
         return best_topo, best_lens, {
             "n_trees": len(topos),
             "n_rounds": 0,
@@ -278,7 +283,7 @@ def _fuse_topologies(
     total_swaps = 0
     n_rounds = 0
 
-    for _ in range(max(1, int(max_rounds))):
+    for _ in range(max_rounds_i):
         s1_b, s2_b, nl_b, lint_low_b, lint_up_b = _hash_and_score_clades(
             best_topo, best_ord, best_ad2, float(best_L), h1, h2
         )
@@ -451,7 +456,8 @@ def fuse(
         Minimum strict decrease in ``float64`` total tree length required to
         accept a clade swap.
     max_rounds : int, default=10
-        Maximum number of fusing rounds.
+        Maximum number of fusing rounds. ``0`` disables fusing and returns the
+        shortest input tree unchanged.
     neg_as_zero : bool, default=True
         Clamp negative branch lengths to ``0.0`` in the returned tree.
     dtype : numpy dtype, default=np.float64

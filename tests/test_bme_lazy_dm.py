@@ -244,6 +244,70 @@ def test_fasta_streaming_dna_and_protein(tmp_path, ext):
     _assert_allclose_nan(lazy_p.to_dense(), dm_sk_p.data)
 
 
+def test_pdist_seqtype_autodetection_protein_vs_dna(tmp_path):
+    """Alphabet-agnostic `pdist` detects protein inputs without `.faa` or explicit `seqtype`."""
+    prot = [
+        "MKLVWXYZACDEFGHIKLMNPQRSTVWY",
+        "MKLVWXYZACDEFGHIKLMNPQRSVVWY",
+        "MKLVWXYAACDEFGHIKLMNPQRSTVWY",
+        "MKLVWXYZACDEFGHIKLMNPQESTVWY",
+    ]
+    fasta = tmp_path / "proteins.fasta"
+    fasta.write_text("".join(f">p{i} description with E and L\n{s}\n" for i, s in enumerate(prot)))
+    auto = LazyDistanceMatrix.from_msa(fasta, metric="pdist", max_dist=1.0)
+    explicit = LazyDistanceMatrix.from_msa(fasta, metric="pdist", max_dist=1.0, seqtype="protein")
+    assert auto.backend == "protein"
+    np.testing.assert_allclose(auto.to_dense(), explicit.to_dense())
+    assert auto[0, 1] > 0.0
+
+    # Compressed FASTA and relaxed PHYLIP alignment are sniffed identically
+    gz = tmp_path / "proteins.fasta.gz"
+    with gzip.open(gz, "wt") as fh:
+        fh.write(fasta.read_text())
+    assert LazyDistanceMatrix.from_msa(gz, metric="pdist", max_dist=1.0).backend == "protein"
+
+    phy = tmp_path / "proteins.phy"
+    phy.write_text(f"{len(prot)} {len(prot[0])}\n" + "".join(f"p{i} {s}\n" for i, s in enumerate(prot)))
+    np.testing.assert_allclose(
+        LazyDistanceMatrix.from_msa(phy, metric="pdist", max_dist=1.0).to_dense(),
+        explicit.to_dense(),
+    )
+
+    # In-memory 2D uint8 array and sequence list follow the same heuristic
+    arr = np.array([list(s.encode("ascii")) for s in prot], dtype=np.uint8)
+    auto_arr = LazyDistanceMatrix.from_msa(arr, metric="pdist", max_dist=1.0)
+    assert auto_arr.backend == "protein"
+    np.testing.assert_allclose(auto_arr.to_dense(), explicit.to_dense())
+    assert LazyDistanceMatrix.from_msa(prot, metric="pdist").backend == "protein"
+
+    # Nucleotide alignments rich in IUPAC ambiguity codes must stay nucleotide
+    dna = [
+        "ACGTNRYSWKMBDHVACGT",
+        "ACGTNRYSWKMBDHVACGA",
+        "ACGTNRYSWKMBDHVACGC",
+        "ACGTNRYSWKMBDHVACGG",
+    ]
+    dna_fa = tmp_path / "ambig.fasta"
+    dna_fa.write_text("".join(f">d{i} proteinlike_id\n{s}\n" for i, s in enumerate(dna)))
+    lazy_dna = LazyDistanceMatrix.from_msa(dna_fa, metric="pdist", shared_by_all=False)
+    assert lazy_dna.backend == "dna"
+    assert lazy_dna[0, 1] == pytest.approx(0.125)
+
+    # Explicit `seqtype="nucl"` is always respected, even for protein-looking input
+    forced = LazyDistanceMatrix.from_msa(arr, metric="pdist", seqtype="nucl", max_dist=1.0)
+    assert forced.backend == "dna"
+
+    # CLI `--seqtype auto` (default) produces the same tree as explicit `--seqtype protein`
+    from bmel.cli import main as cli_main
+
+    out_auto, out_prot = tmp_path / "auto.nwk", tmp_path / "prot.nwk"
+    assert cli_main(["-i", str(fasta), "--max-dist", "1.0", "-o", str(out_auto)]) == 0
+    assert (
+        cli_main(["-i", str(fasta), "--seqtype", "protein", "--max-dist", "1.0", "-o", str(out_prot)]) == 0
+    )
+    assert out_auto.read_text() == out_prot.read_text()
+
+
 # =============================================================================
 # 3. All Backends (dense, mmap, condensed upper/lower, features, callable)
 # =============================================================================

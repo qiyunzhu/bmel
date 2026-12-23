@@ -59,6 +59,8 @@ class Tree:
             self.lengths = np.ascontiguousarray(lengths)
 
         m = len(self.ids)
+        if len(set(self.ids)) != m:
+            raise ValueError("Tree contains duplicate taxon IDs.")
         if self.topology.shape != (2 * m - 3, 4):
             raise ValueError(
                 f"Expected topology shape ({2 * m - 3}, 4) for {m} taxa, "
