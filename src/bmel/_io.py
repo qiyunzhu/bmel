@@ -21,13 +21,14 @@ _NEWICK_SPECIAL = frozenset(" \t\r\n(),:;[]'")
 
 def _open_text(path: str | Path):
     p = str(path)
+    # utf-8-sig transparently strips a leading UTF-8 BOM (common on Windows exports)
     if p.endswith(".gz"):
-        return gzip.open(p, "rt", encoding="utf-8", errors="replace")
+        return gzip.open(p, "rt", encoding="utf-8-sig", errors="replace")
     if p.endswith(".xz"):
-        return lzma.open(p, "rt", encoding="utf-8", errors="replace")
+        return lzma.open(p, "rt", encoding="utf-8-sig", errors="replace")
     if p.endswith(".bz2"):
-        return bz2.open(p, "rt", encoding="utf-8", errors="replace")
-    return open(p, "rt", encoding="utf-8", errors="replace")
+        return bz2.open(p, "rt", encoding="utf-8-sig", errors="replace")
+    return open(p, "rt", encoding="utf-8-sig", errors="replace")
 
 
 def detect_input_format(path: str | Path) -> str:
@@ -540,6 +541,7 @@ def _parse_newick_nodes(text: str) -> _NwkNode:
             if ln is not None:
                 curr.length = ln
         elif ch == ";":
+            i += 1
             break
         else:
             lbl, i = _read_label(i)
@@ -551,6 +553,11 @@ def _parse_newick_nodes(text: str) -> _NwkNode:
 
     if curr is not root:
         raise ValueError("Unclosed '(' in Newick string.")
+    i = _skip_ws_and_comments(i)
+    if i < n:
+        raise ValueError(
+            f"Unexpected content after ';' in Newick string: {text[i : i + 30]!r}"
+        )
 
     # Unwrap single-child outer wrapper if present
     while len(root.children) == 1 and root.name is None:
@@ -782,11 +789,27 @@ def read_newick(
     lens : ndarray of shape (2m - 3,), float64
         Branch lengths parsed from the Newick tree (``0.0`` where unspecified).
     """
-    if isinstance(source, Path) or (
-        isinstance(source, str) and "(" not in source and ";" not in source
-    ):
+    if isinstance(source, Path):
         with _open_text(source) as fh:
             text = fh.read()
+    elif isinstance(source, str):
+        if "(" not in source and ";" not in source:
+            with _open_text(source) as fh:
+                text = fh.read()
+        else:
+            # A legitimate file path may contain "(" or ";" (e.g. "tree(1).nwk");
+            # prefer an existing file unless the string is multi-line/too long.
+            is_path = False
+            if "\n" not in source and "\r" not in source and len(source) < 4096:
+                try:
+                    is_path = Path(source).is_file()
+                except OSError:
+                    is_path = False
+            if is_path:
+                with _open_text(source) as fh:
+                    text = fh.read()
+            else:
+                text = source
     else:
         text = str(source)
 

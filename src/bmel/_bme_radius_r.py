@@ -46,12 +46,12 @@ from ._lazy_dm import LazyDistanceMatrix, _as_c_symmetric
 def _open_text_maybe_compressed(path: str | Path):
     p = str(path)
     if p.endswith(".gz"):
-        return gzip.open(p, "rt", encoding="utf-8", errors="replace")
+        return gzip.open(p, "rt", encoding="utf-8-sig", errors="replace")
     if p.endswith(".xz"):
-        return lzma.open(p, "rt", encoding="utf-8", errors="replace")
+        return lzma.open(p, "rt", encoding="utf-8-sig", errors="replace")
     if p.endswith(".bz2"):
-        return bz2.open(p, "rt", encoding="utf-8", errors="replace")
-    return open(p, "rt", encoding="utf-8", errors="replace")
+        return bz2.open(p, "rt", encoding="utf-8-sig", errors="replace")
+    return open(p, "rt", encoding="utf-8-sig", errors="replace")
 
 
 def _next_pow2(x: int) -> int:
@@ -139,6 +139,10 @@ def iter_phylip_lower_rows(
                                     f"Unexpected EOF reading wrapped row 0 in {path!r}."
                                 )
                             more = np.fromstring(nxt, sep=" ", dtype=dtype)
+                            if filled + more.size > m:
+                                raise ValueError(
+                                    f"Row 0 has more than {m} values in {path!r}."
+                                )
                             filled += more.size
                         fmt_mode = "square"
                     yield 0, tid, buf[:0]
@@ -175,6 +179,10 @@ def iter_phylip_lower_rows(
                         continue
                     more = np.fromstring(nxt, sep=" ", dtype=dtype)
                     n_m = more.size
+                    if filled + n_m > expected:
+                        raise ValueError(
+                            f"Row {k} has more than {expected} values in {path!r}."
+                        )
                     if filled < k:
                         take = min(n_m, k - filled)
                         buf[filled : filled + take] = more[:take]
@@ -548,6 +556,7 @@ def _bme_radius_r(
     if return_stats:
         stats = {
             "radius": R_in,
+            "radius_effective": int(R),
             "n_live": int(n_live),
             "ht_cap": int(cap),
             "rehashes": int(n_rehashes),

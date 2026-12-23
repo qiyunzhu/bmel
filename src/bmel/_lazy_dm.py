@@ -125,7 +125,9 @@ def _iter_fasta_bytes(path: Path):
     with _open_binary(path) as fh:
         seq_id = None
         chunks: list[bytes] = []
-        for raw_line in fh:
+        for line_no, raw_line in enumerate(fh):
+            if line_no == 0 and raw_line.startswith(b"\xef\xbb\xbf"):
+                raw_line = raw_line[3:]  # strip UTF-8 BOM
             line = raw_line.strip()
             if not line:
                 continue
@@ -1579,7 +1581,21 @@ class LazyDistanceMatrix:
             full_blk = self.row_block(r_idx, n)
             return full_blk[:, ckey]
 
-        raise IndexError(f"Unsupported index: {key!r}")
+        # Row selection with a slice, integer sequence, or boolean mask:
+        # returns the full-width row block, mirroring ndarray row indexing.
+        if isinstance(key, slice):
+            r_idx = np.arange(*key.indices(n), dtype=np.intp)
+            return self.row_block(r_idx, n)
+        key_arr = np.asarray(key)
+        if key_arr.dtype == np.bool_:
+            if key_arr.ndim != 1 or key_arr.shape[0] != n:
+                raise IndexError(
+                    f"Boolean row mask must be 1D of length {n}, got shape {key_arr.shape}."
+                )
+            r_idx = np.flatnonzero(key_arr).astype(np.intp, copy=False)
+        else:
+            r_idx = self._normalize_indices(key_arr, "rows")
+        return self.row_block(r_idx, n)
 
     def reorder(
         self,
