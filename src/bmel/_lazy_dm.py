@@ -361,6 +361,65 @@ def _coerce_msa_2d(source, seqtype: str | None, ids):
     return seqs, seqtype or "nucl", tuple(ids)
 
 
+# Canonical amino acids that can never occur as (IUPAC) nucleotide symbols. Gaps,
+# ambiguous residues, and nucleotide ambiguity codes (R, Y, S, W, K, M, B, D, H, V, N)
+# are deliberately excluded, so nucleotide alignments rich in ambiguity codes are
+# never mistaken for protein.
+_PROTEIN_ONLY_AA = np.frombuffer(b"EFILPQ", dtype=np.uint8)
+_SNIFF_MAX_BYTES = 1 << 20
+
+
+def _looks_like_protein_bytes(sample) -> bool:
+    """Heuristically decide whether ASCII sequence text is protein rather than DNA/RNA.
+
+    Returns True when at least 1% of ASCII letters belong to the canonical amino
+    acids ``E, F, I, L, P, Q`` (none of which is a valid nucleotide or IUPAC
+    nucleotide ambiguity code). Returns False when the sample has no letters.
+    """
+    arr = np.frombuffer(sample, dtype=np.uint8)
+    if arr.size == 0:
+        return False
+    lower = (arr >= 97) & (arr <= 122)
+    upper = arr - np.where(lower, np.uint8(32), np.uint8(0))
+    letters = upper[(upper >= 65) & (upper <= 90)]
+    total = int(letters.size)
+    if total == 0:
+        return False
+    protein_only = int(np.isin(letters, _PROTEIN_ONLY_AA).sum())
+    return protein_only > 0 and protein_only * 100 >= total
+
+
+def _sniff_file_seqtype(path: Path, fmt: str) -> str:
+    """Infer ``'protein'`` vs ``'nucl'`` from the leading bytes of an alignment file."""
+    try:
+        with _open_binary(path) as fh:
+            sample = fh.read(_SNIFF_MAX_BYTES)
+    except OSError:
+        return "nucl"
+    if fmt in ("phylip", "phylip-aln"):
+        lines = sample.splitlines()[1:]  # drop the "<n_seqs> <n_sites>" header
+        seq_chunks = []
+        for line in lines:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            parts = stripped.split()
+            if len(parts) >= 2:  # relaxed PHYLIP: "<id> <seq...>"
+                seq_chunks.append(b"".join(parts[1:]))
+            elif len(stripped) > 10:  # strict 10-character name field glued to sequence
+                seq_chunks.append(stripped[10:])
+            else:  # interleaved continuation block
+                seq_chunks.append(stripped)
+        sequence_text = b"".join(seq_chunks)
+    else:  # FASTA: ignore ">header" description lines
+        sequence_text = b"".join(
+            line.strip()
+            for line in sample.splitlines()
+            if line.strip() and not line.lstrip().startswith(b">")
+        )
+    return "protein" if _looks_like_protein_bytes(sequence_text) else "nucl"
+
+
 class LazyDistanceMatrix:
     """Read-only, matrix-free pairwise distance provider.
 
@@ -522,6 +581,9 @@ class LazyDistanceMatrix:
         seqtype : {'nucl', 'dna', 'rna', 'protein', 'generic'}, optional
             Sequence alphabet. Auto-inferred from ``TabularMSA`` or metric (``jc69``/``k2p``/
             ``f81`` -> ``'nucl'``, ``jc20`` -> ``'protein'``, ``hamming`` -> ``'generic'``).
+            For the alphabet-agnostic ``pdist`` metric, files use the ``.faa`` suffix or
+            content sniffing (canonical amino acids E/F/I/L/P/Q, which cannot be nucleotide
+            symbols), and in-memory arrays are sniffed the same way when ``seqtype`` is omitted.
         shared_by_all : bool, default=False
             If True, retain only columns valid across all sequences (complete deletion).
             If False (default), perform pairwise deletion of gaps/N/degenerate codes.
@@ -571,8 +633,15 @@ class LazyDistanceMatrix:
         gamma_val = 0.0 if gamma is None else float(gamma)
         nan_fill_val = float("nan") if max_dist is None else float(max_dist)
 
-        # Infer default seqtype from metric when not provided
+        # Infer default seqtype from metric/content when not provided
         is_path = isinstance(source, (str, Path))
+        path = Path(source) if is_path else None
+        fmt = format.lower() if is_path else None
+        if is_path and fmt == "auto":
+            from ._io import detect_input_format
+
+            det = detect_input_format(path)
+            fmt = "phylip" if det == "phylip-aln" else "fasta"
         if seqtype is None and is_path:
             if metric_l in ("jc69", "k2p", "f81"):
                 seqtype = "nucl"
@@ -581,26 +650,24 @@ class LazyDistanceMatrix:
             elif metric_l == "hamming":
                 seqtype = "generic"
             else:
-                suffix = Path(source).name.lower()
-                seqtype = "protein" if ".faa" in suffix else "nucl"
+                # For alphabet-agnostic `pdist`, sniff the content instead of
+                # silently packing protein alignments as DNA (e.g. `proteins.fasta`).
+                suffix = path.name.lower()
+                seqtype = (
+                    "protein"
+                    if ".faa" in suffix
+                    else _sniff_file_seqtype(path, fmt or "fasta")
+                )
 
         n_threads = _resolve_threads(threads)
 
         if is_path:
-            path = Path(source)
             ci = True if case_insensitive is None else bool(case_insensitive)
             st = (seqtype or "nucl").lower()
             if metric_l in ("jc69", "k2p", "f81") and st not in ("dna", "rna", "nucl"):
                 raise TypeError(f"Metric {metric_l!r} requires nucleotide sequences, not {st!r}.")
             if metric_l == "jc20" and st != "protein":
                 raise TypeError(f"Metric 'jc20' requires protein sequences, not {st!r}.")
-
-            fmt = format.lower()
-            if fmt == "auto":
-                from ._io import detect_input_format
-
-                det = detect_input_format(path)
-                fmt = "phylip" if det == "phylip-aln" else "fasta"
 
             if fmt in ("phylip", "phylip-aln"):
                 from ._io import read_phylip_msa
@@ -637,6 +704,10 @@ class LazyDistanceMatrix:
             # In-memory source (TabularMSA, 2D uint8 array, or sequence iterable)
             seqs_raw, inferred_st, src_ids = _coerce_msa_2d(source, seqtype, ids)
             st = inferred_st.lower()
+            if seqtype is None and metric_l == "pdist" and st in ("nucl", "dna", "rna"):
+                flat = np.ascontiguousarray(seqs_raw).ravel()
+                if flat.size and _looks_like_protein_bytes(flat[:65536].tobytes()):
+                    st = "protein"
             ci = False if case_insensitive is None else bool(case_insensitive)
             nseq, L_raw = seqs_raw.shape
 

@@ -98,7 +98,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--seqtype",
         choices=("auto", "nucl", "dna", "rna", "protein", "generic"),
         default="auto",
-        help="Sequence alphabet ('auto' infers from metric/filename).",
+        help="Sequence alphabet ('auto' infers from metric/filename/content).",
     )
     dist_grp.add_argument(
         "--metric",
