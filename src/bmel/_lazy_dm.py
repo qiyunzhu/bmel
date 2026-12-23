@@ -70,6 +70,14 @@ def _make_dna_lut(seqtype: str, case_insensitive: bool = True) -> np.ndarray:
     return lut
 
 
+def _make_hamming_lut(case_insensitive: bool = True) -> np.ndarray:
+    """Build a 256-byte ASCII table folding lowercase a-z to A-Z when requested."""
+    lut = np.arange(256, dtype=np.uint8)
+    if case_insensitive:
+        lut[ord("a") : ord("z") + 1] -= np.uint8(32)
+    return lut
+
+
 def _make_prot_lut(case_insensitive: bool = True) -> np.ndarray:
     """Build 256-byte ASCII -> canonical AA code table (0=invalid, 1..20=AA)."""
     lut = np.zeros(256, dtype=np.uint8)
@@ -256,7 +264,7 @@ def _stream_fasta_to_prot(
         if L_raw > 0:
             arr = np.frombuffer(seq_bytes, dtype=np.uint8)
             if is_hamming:
-                seqs[n] = arr
+                seqs[n] = arr if lut is None else lut[arr]
             else:
                 pack_prot_row(arr, lut, seqs[n], col_valid)
         n += 1
@@ -612,7 +620,10 @@ class LazyDistanceMatrix:
             elif fmt == "fasta":
                 if metric_l == "hamming" or st in ("protein", "generic"):
                     is_ham = metric_l == "hamming"
-                    lut = None if is_ham else _make_prot_lut(ci)
+                    if is_ham:
+                        lut = _make_hamming_lut(True) if ci else None
+                    else:
+                        lut = _make_prot_lut(ci)
                     seqs, has_valid, file_ids = _stream_fasta_to_prot(
                         path, lut, shared_by_all, is_ham
                     )
@@ -646,6 +657,8 @@ class LazyDistanceMatrix:
             raise TypeError(f"Metric 'jc20' requires protein sequences, not {st!r}.")
 
         if metric_l == "hamming":
+            if ci and seqs_raw.size:
+                seqs_raw = _make_hamming_lut(True)[seqs_raw]
             return cls._build_prot_instance(
                 seqs_raw, False, "hamming", 0.0, proportion, nan_fill_val, src_ids, dtype
             )
