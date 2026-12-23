@@ -44,7 +44,7 @@ dependencies = [
 Homepage = "https://github.com/qiyunzhu/bmel"
 Repository = "https://github.com/qiyunzhu/bmel"
 Issues = "https://github.com/qiyunzhu/bmel/issues"
-Documentation = "https://bmel.github.io"
+Documentation = "https://github.com/qiyunzhu/bmel/tree/main/docs"
 
 [project.scripts]
 bmel = "bmel.cli:main"

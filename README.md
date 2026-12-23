@@ -29,6 +29,9 @@ both bottlenecks and unifies six core phylogenetic operations:
 - **Exact Fixed-Backbone BME Placement** (`place`) — $O(Q \cdot B)$ time and
   $O(B)$ RAM exact placement onto a reference backbone tree, exporting standard
   `.jplace` v3 JSON (Matsen et al. 2012) or directly grafting (`pl.graft()`).
+  Each query is placed exactly (optimal edge, exact $\Delta L$); grafted branch
+  lengths are exact for a single query per edge and locally spliced (so not
+  globally re-balanced) when several queries share an edge on non-additive data.
 - **Exact BME Tree-Fusing** (`fuse`) — adapts Goloboff (1999) tree fusing to
   BME via 128-bit XOR clade hashing, exact $O(n)$ Pauplin internal-clade
   scoring, and strict `float64` verification ($L_{\text{fused}} \le \min_k L_k$).
@@ -79,6 +82,13 @@ both bottlenecks and unifies six core phylogenetic operations:
 - NumPy $\ge 2.0$
 - Cython $\ge 3.1$ and a C compiler with OpenMP support (GCC / Clang) to build
   the compiled extensions
+
+> **OpenMP note:** if the compiler probe fails (notably Apple Clang without
+> `libomp`, or MSVC without `/openmp`), the build still succeeds but all kernels
+> run single-threaded. Verify with
+> `python -c "from bmel._c_bme_dfree import get_num_threads; print(get_num_threads())"`.
+> On macOS, install a GCC with OpenMP (e.g. Homebrew `gcc`) and build with
+> `CC=$(brew --prefix gcc)/bin/gcc-16 pip install --no-build-isolation -e .`.
 
 ### Install from source
 

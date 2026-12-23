@@ -225,7 +225,9 @@ class Placements:
     distal : ndarray of shape (Q,), float64
         Exact distal branch length from the distal endpoint of ``edges[i]``
         (``backbone.ids[0]`` for edge ``0``, node ``e`` for edge ``e > 0``) to
-        the attachment point.
+        the attachment point. Edge indices ``e`` are the backbone's flattened
+        topology node IDs (``0 .. 2B - 4``) and are also used as ``edge_num``
+        in ``.jplace`` output.
     d_low : ndarray of shape (Q,), float64
         Exact balanced distance :math:`\\delta(q_i, e^L)` to the lower subtree
         of the attachment edge.
@@ -374,6 +376,15 @@ class Placements:
         Queries landing on the same backbone edge are attached sequentially
         along that edge in ascending order of distal length, producing a
         strictly bifurcating :class:`~bmel.Tree` on ``B + Q`` taxa.
+
+        Each query's placement edge and tree-length increase :math:`\\Delta L`
+        are exact for the unmodified backbone. Grafted branch lengths are exact
+        (identical to a global Pauplin pass) when at most one query lands on each
+        backbone edge. When several queries share an edge, or on non-additive
+        distance matrices, the untouched backbone branches keep their backbone
+        lengths and the split segments use the locally computed distal/pendant
+        lengths, so ``graft().total_length`` can differ slightly from the global
+        balanced length of the grafted topology (see :func:`~bmel.dnc`).
 
         Parameters
         ----------

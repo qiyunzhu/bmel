@@ -13,6 +13,17 @@ Requirements
 strictly optional and only needed if you want to pass or convert
 ``skbio.DistanceMatrix`` / ``skbio.TreeNode`` objects.
 
+OpenMP is detected by probing the configured C compiler at build time. If the
+probe fails (for example Apple Clang without ``libomp``), installation still
+succeeds but all kernels run single-threaded. Check the detected thread count
+with::
+
+   python -c "from bmel._c_bme_dfree import get_num_threads; print(get_num_threads())"
+
+On macOS, build with a GCC that provides OpenMP, e.g.::
+
+   CC=$(brew --prefix gcc)/bin/gcc-16 pip install --no-build-isolation -e .
+
 Installing from Source
 ----------------------
 
@@ -38,7 +49,7 @@ Optional Extras
 
    pip install -e ".[skbio]"   # Optional scikit-bio interoperability
    pip install -e ".[docs]"    # Sphinx + Read the Docs theme + numpydoc
-   pip install -e ".[dev]"     # pytest + ruff
+   pip install -e ".[dev]"     # pytest + ruff + scipy + scikit-bio (test dependencies)
 
 Verifying the Installation
 --------------------------

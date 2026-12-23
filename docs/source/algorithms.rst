@@ -129,6 +129,15 @@ all :math:`2B - 3` candidate edges in :math:`O(B)` time via one bottom-up
 Results export natively to ``.jplace`` v3 JSON (Matsen et al. 2012) or graft
 directly into a binary :class:`~bmel.Tree` in :math:`O(B + Q)` time.
 
+.. note::
+
+   **Grafted branch lengths:** every query's optimal edge and tree-length increase
+   :math:`\Delta L` are exact for the fixed backbone. Grafted branch lengths match
+   a global Pauplin pass exactly when at most one query lands on each backbone
+   edge; when several queries share an edge on non-additive data, backbone edges
+   keep their backbone lengths and each split edge uses the locally computed
+   distal/pendant segments (the same convention as :func:`bmel.dnc`).
+
 8. Exact BME Tree-Fusing (``fuse`` & ``starts``)
 ------------------------------------------------
 
