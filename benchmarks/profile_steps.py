@@ -7,8 +7,6 @@ import time
 from pathlib import Path
 
 import numpy as np
-
-from benchmarks.bench_silva import load_silva_dm
 from bmel._c_bme_dfree import (
     bal_ad2_insert_dfree,
     bal_lengths_d2,
@@ -16,6 +14,8 @@ from bmel._c_bme_dfree import (
     get_num_threads,
     insert_taxon,
 )
+
+from benchmarks.bench_silva import load_silva_dm
 
 
 def profile_dfree(dm: np.ndarray, parallel: int = 500, factor: int = 4):

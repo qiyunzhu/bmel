@@ -68,8 +68,8 @@ def reference_bme_adm(dm: np.ndarray):
         # Step 1
         for i in range(n - 1, -1, -1):
             u = order[i]
-            l, r = tree[u, 0], tree[u, 1]
-            adk[0, u] = dm[k, r] if l == 0 else 0.5 * (adk[0, l] + adk[0, r])
+            lft, rgt = tree[u, 0], tree[u, 1]
+            adk[0, u] = dm[k, rgt] if lft == 0 else 0.5 * (adk[0, lft] + adk[0, rgt])
         adk[1, 0] = dm[k, 0]
         for i in range(1, n):
             u = order[i]
@@ -208,16 +208,16 @@ def reference_bme_adm(dm: np.ndarray):
 
     # Balanced branch lengths from adm
     for node in range(1, N):
-        l, p, s = tree[node, 0], tree[node, 2], tree[node, 3]
-        if l == 0:
+        lft, p, s = tree[node, 0], tree[node, 2], tree[node, 3]
+        if lft == 0:
             lens[node] = 0.5 * (adm[p, node] + adm[s, node] - adm[p, s])
         else:
-            r = tree[node, 1]
+            rgt = tree[node, 1]
             lens[node] = 0.25 * (
-                adm[p, l] + adm[s, r] + adm[p, r] + adm[s, l]
-            ) - 0.5 * (adm[p, s] + adm[l, r])
-    l, r = tree[0, 0], tree[0, 1]
-    lens[0] = 0.5 * (adm[0, l] + adm[0, r] - adm[l, r])
+                adm[p, lft] + adm[s, rgt] + adm[p, rgt] + adm[s, lft]
+            ) - 0.5 * (adm[p, s] + adm[lft, rgt])
+    lft, rgt = tree[0, 0], tree[0, 1]
+    lens[0] = 0.5 * (adm[0, lft] + adm[0, rgt] - adm[lft, rgt])
     return tree, lens
 
 

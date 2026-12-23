@@ -2,9 +2,10 @@ import os
 import subprocess
 import sys
 import tempfile
+
 import numpy as np
-from setuptools import Extension, find_packages, setup
 from Cython.Build import cythonize
+from setuptools import Extension, find_packages, setup
 
 
 def _detect_openmp_flags():

@@ -7,13 +7,13 @@ skipped automatically when `scikit-bio` is not installed).
 from __future__ import annotations
 
 import gzip
+import importlib.util
 import lzma
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-import bmel
 from bmel import (
     LazyDistanceMatrix,
     Tree,
@@ -25,16 +25,11 @@ from bmel import (
     read_phylip_dm,
     read_phylip_msa,
     spr,
-    write_newick,
     write_phylip_dm,
 )
 from bmel.cli import main as cli_main
 
-try:
-    import skbio
-    HAS_SKBIO = True
-except ImportError:
-    HAS_SKBIO = False
+HAS_SKBIO = importlib.util.find_spec("skbio") is not None
 
 
 def _make_yule_dm(m: int, seed: int = 42, noise: float = 0.08) -> tuple[np.ndarray, tuple[str, ...]]:

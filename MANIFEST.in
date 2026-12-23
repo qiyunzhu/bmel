@@ -1,0 +1,7 @@
+# Cython sources are required to build wheels from the source distribution:
+# setup.py cythonizes `src/bmel/*.pyx` directly, so the sdist must ship them.
+recursive-include src/bmel *.pyx
+
+include CHANGELOG.md LICENSE README.md
+recursive-include docs Makefile *.rst *.py
+recursive-include tests *.py

@@ -2,18 +2,12 @@
 
 from __future__ import annotations
 
+import inspect
+import os
 from pathlib import Path
 
 import numpy as np
 import pytest
-from skbio import DistanceMatrix, TreeNode
-from skbio.tree import bme as skbio_bme_tree
-from skbio.tree import nni as skbio_nni
-from skbio.tree._me import _bme as skbio_bme
-from skbio.tree._me import _bnni as skbio_bnni
-from skbio.tree._me import _root_from_treenode
-
-from bmel import LazyDistanceMatrix, _bme_dfree, _bnni_dfree, bnni_dfree
 from bmel._c_bnni import (
     bal_bnni_matvec_dense,
     bal_bnni_swap_finish,
@@ -24,7 +18,25 @@ from bmel._c_bnni import (
     swap_branches_bnni,
 )
 
-DATA_DIR = Path("/home/drz/Dropbox/scikit-bio/align/data")
+from bmel import LazyDistanceMatrix, _bme_dfree, bnni_dfree
+
+try:
+    from skbio import DistanceMatrix, TreeNode
+    from skbio.tree import bme as skbio_bme_tree
+    from skbio.tree import nni as skbio_nni
+except ImportError:  # optional dependency
+    pytest.skip("scikit-bio is required for parity tests", allow_module_level=True)
+
+DATA_DIR = Path(os.environ.get("BMEL_TEST_DATA_DIR", "tests/data"))
+
+_SKBIO_NNI_HAS_PARALLEL = "parallel" in inspect.signature(skbio_nni).parameters
+
+
+def _skbio_nni(tree, dm, **kwargs):
+    """Call ``skbio.tree.nni``, passing ``parallel`` only if supported."""
+    if _SKBIO_NNI_HAS_PARALLEL:
+        kwargs.setdefault("parallel", False)
+    return skbio_nni(tree, dm, **kwargs)
 
 
 def _make_random_dm(m: int, seed: int, dtype=np.float64) -> np.ndarray:
@@ -168,13 +180,18 @@ def test_exact_parity_vs_skbio_random_and_yule(m: int):
     dm_obj = DistanceMatrix(dm, ids=ids)
     start_tn = skbio_bme_tree(dm_obj)
 
-    ref_tn = skbio_nni(start_tn, dm_obj, balanced=True, neg_as_zero=False, parallel=False)
     obs_tn, st = bnni_dfree(
         start_tn, dm_obj, neg_as_zero=False, batch=False, parallel=False, return_stats=True
     )
-
-    assert obs_tn.compare_rfd(ref_tn) == 0.0
-    np.testing.assert_allclose(_tree_len(obs_tn), _tree_len(ref_tn), rtol=1e-12, atol=1e-12)
+    if m == 3:
+        # A 3-taxon tree has no internal edges: BNNI is a no-op. (Released scikit-bio
+        # 0.7.x ``nni`` raises ``ValueError`` on an empty swap-candidate array here.)
+        assert st["n_swaps"] == 0
+        assert obs_tn.compare_rfd(start_tn) == 0.0
+    else:
+        ref_tn = _skbio_nni(start_tn, dm_obj, balanced=True, neg_as_zero=False)
+        assert obs_tn.compare_rfd(ref_tn) == 0.0
+        np.testing.assert_allclose(_tree_len(obs_tn), _tree_len(ref_tn), rtol=1e-12, atol=1e-12)
 
     # Parallel == serial bit-for-bit
     obs_par = bnni_dfree(
@@ -193,7 +210,7 @@ def test_lazy_dm_parity_and_batch_mode():
     start_dm = _make_random_dm(m, seed=888)
     start_tn = skbio_bme_tree(DistanceMatrix(start_dm, ids=ids))
 
-    ref_tn = skbio_nni(start_tn, dm_obj, balanced=True, neg_as_zero=False, parallel=False)
+    ref_tn = _skbio_nni(start_tn, dm_obj, balanced=True, neg_as_zero=False)
     iu = np.triu_indices(m, k=1)
     ldm = LazyDistanceMatrix.from_condensed(dm[iu], layout="upper", ids=ids)
 
@@ -275,7 +292,7 @@ def test_real_deblur_bnni_vs_skbio():
         strict=False,
     )
     start_tn = skbio_bme_tree(dm)
-    ref_tn = skbio_nni(start_tn, dm, balanced=True, neg_as_zero=False, parallel=False)
+    ref_tn = _skbio_nni(start_tn, dm, balanced=True, neg_as_zero=False)
     obs_ex, st_ex = bnni_dfree(
         start_tn, dm, neg_as_zero=False, batch=False, parallel=False, return_stats=True
     )

@@ -109,7 +109,7 @@ def bench_one(
     speedup = sk_med / df_med if (mode == "both" and df_med > 0) else float("nan")
     print(
         f"{label:18s} | dfree={df_med:8.4f}s | skbio={sk_med:8.4f}s | "
-        f"spd={speedup:5.2f}x | topo={topo_str:5s} | dL/L={rel_loss_diff:+.2e} | "
+        f"spd={speedup:5.2f}x | topo={topo_str:5s} | dLmax={max_dl:.2e} | dL/L={rel_loss_diff:+.2e} | "
         f"L={L_df:10.4f} | mean(s)={s_mean:5.2f} | kw_s={kw_s:5.2f} | "
         f"f1={f_s1:.3f} | max(s)={s_max:5d} | RSS_df={rss_df_gb:.2f}GB | RSS_sk={rss_sk_gb:.2f}GB",
         flush=True,

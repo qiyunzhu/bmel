@@ -390,19 +390,19 @@ def _bnni_dfree(
                 v = int(nodes[bi])
                 p = int(tree[v, 2])
                 s = int(tree[v, 3])
-                l = int(tree[v, 0])
-                r = int(tree[v, 1])
+                lft = int(tree[v, 0])
+                rgt = int(tree[v, 1])
                 gp = int(tree[p, 2]) if p != 0 else -1
                 if (
                     used[v]
                     or used[p]
                     or used[s]
-                    or used[l]
-                    or used[r]
+                    or used[lft]
+                    or used[rgt]
                     or (gp >= 0 and used[gp])
                 ):
                     continue
-                used[v] = used[p] = used[s] = used[l] = used[r] = 1
+                used[v] = used[p] = used[s] = used[lft] = used[rgt] = 1
                 if gp >= 0:
                     used[gp] = 1
                 chosen.append((v, int(sides[bi])))
