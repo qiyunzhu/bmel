@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 import time
 from pathlib import Path
@@ -321,6 +322,121 @@ def main(argv: list[str] | None = None) -> int:
             "--dedup is supported for raw sequence alignment tree reconstruction only "
             "(not --init-tree, --backbone, --place, --fuse-trees, or --dist-only)."
         )
+
+    # Reject flags that a given workflow would otherwise silently ignore.
+    if args.place:
+        ignored = [
+            flag
+            for flag, active in (
+                ("--nni", args.nni),
+                ("--spr", args.spr),
+                ("--spr-radius", args.spr_radius is not None),
+                ("--starts", args.starts > 0),
+                ("--fuse", args.fuse),
+                ("--seed", args.seed is not None),
+                ("--radius", args.radius is not None),
+                ("--max-rounds", args.max_rounds is not None),
+                ("--batch", args.batch),
+                ("--materialize-dm", args.materialize_dm),
+            )
+            if active
+        ]
+        if ignored:
+            parser.error(
+                f"--place cannot be combined with {', '.join(ignored)} "
+                "(placement is exact, against a fixed --backbone)."
+            )
+    if args.init_tree is not None:
+        ignored = [
+            flag
+            for flag, active in (
+                ("--radius", args.radius is not None),
+                ("--starts", args.starts > 0),
+                ("--fuse", args.fuse),
+                ("--seed", args.seed is not None),
+            )
+            if active
+        ]
+        if ignored:
+            parser.error(
+                f"--init-tree cannot be combined with {', '.join(ignored)} "
+                "(use --nni/--spr to refine the supplied tree)."
+            )
+    if args.fuse_trees is not None:
+        ignored = [
+            flag
+            for flag, active in (
+                ("--radius", args.radius is not None),
+                ("--starts", args.starts > 0),
+                ("--fuse", args.fuse),
+                ("--seed", args.seed is not None),
+            )
+            if active
+        ]
+        if ignored:
+            parser.error(
+                f"--fuse-trees cannot be combined with {', '.join(ignored)} "
+                "(fusing builds from the supplied trees; use --nni/--spr to refine)."
+            )
+    if args.divide is not None:
+        ignored = [
+            flag
+            for flag, active in (
+                ("--max-rounds", args.max_rounds is not None),
+                ("--materialize-dm", args.materialize_dm),
+            )
+            if active
+        ]
+        if ignored:
+            parser.error(f"--divide does not support {', '.join(ignored)}.")
+    if args.dist_only:
+        ignored = [
+            flag
+            for flag, active in (
+                ("--nni", args.nni),
+                ("--spr", args.spr),
+                ("--spr-radius", args.spr_radius is not None),
+                ("--starts", args.starts > 0),
+                ("--fuse", args.fuse),
+                ("--seed", args.seed is not None),
+                ("--radius", args.radius is not None),
+                ("--max-rounds", args.max_rounds is not None),
+                ("--batch", args.batch),
+                ("--materialize-dm", args.materialize_dm),
+            )
+            if active
+        ]
+        if ignored:
+            parser.error(f"--dist-only cannot be combined with {', '.join(ignored)}.")
+    if args.spr_radius is not None and not args.spr:
+        parser.error("--spr-radius requires --spr.")
+    if args.max_rounds is not None and not args.spr:
+        parser.error("--max-rounds requires --spr.")
+    if (
+        args.backbone is not None
+        and args.radius is not None
+        and args.divide is None
+    ):
+        parser.error(
+            "--backbone cannot be combined with --radius (sequential growth from a "
+            "backbone uses exact BME; use --divide to combine a backbone with --radius)."
+        )
+    if args.radius is not None and args.radius < 2:
+        parser.error("--radius must be >= 2.")
+    if args.spr_radius is not None and args.spr_radius < 0:
+        parser.error("--spr-radius must be >= 0.")
+    if args.max_rounds is not None and args.max_rounds < 0:
+        parser.error("--max-rounds must be >= 0.")
+    if args.threads is not None and args.threads < 1:
+        parser.error("--threads must be >= 1.")
+    if not (math.isfinite(args.tol) and args.tol >= 0.0):
+        parser.error("--tol must be a non-negative finite number.")
+    if args.gamma is not None and not (math.isfinite(args.gamma) and args.gamma > 0.0):
+        parser.error("--gamma must be a positive finite number.")
+    if args.max_dist is not None and not (
+        math.isfinite(args.max_dist) and args.max_dist > 0.0
+    ):
+        parser.error("--max-dist must be a positive finite number.")
 
     dtype = np.float32 if args.dtype == "float32" else np.float64
     neg_as_zero = not args.keep_neg

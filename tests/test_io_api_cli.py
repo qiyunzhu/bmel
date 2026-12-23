@@ -300,3 +300,4 @@ def test_nan_guards_in_nni_and_spr():
         nni(tr, (dm_nan, ids))
     with pytest.raises(ValueError, match="NaN"):
         spr(tr, (dm_nan, ids))
+
