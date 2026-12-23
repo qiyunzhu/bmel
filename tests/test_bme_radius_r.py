@@ -5,12 +5,12 @@ from __future__ import annotations
 import bz2
 import gzip
 import lzma
+import os
 from pathlib import Path
 
 import numpy as np
 import pytest
-from skbio import DistanceMatrix, TabularMSA, DNA
-from skbio.tree._me import _bme as skbio_bme
+from bmel._c_radius_r import ht_extract_pairs
 
 from bmel import (
     LazyDistanceMatrix,
@@ -18,11 +18,15 @@ from bmel import (
     _bme_radius_r,
     bme_dfree,
     bme_radius_r,
-    iter_phylip_lower_rows,
 )
-from bmel._c_radius_r import ht_extract_pairs
 
-DATA_DIR = Path("/home/drz/Dropbox/scikit-bio/align/data")
+try:
+    from skbio import DNA, DistanceMatrix, TabularMSA
+    from skbio.tree._me import _bme as skbio_bme
+except ImportError:  # optional dependency
+    pytest.skip("scikit-bio is required for parity tests", allow_module_level=True)
+
+DATA_DIR = Path(os.environ.get("BMEL_TEST_DATA_DIR", "tests/data"))
 
 
 # ---------------------------------------------------------------------------

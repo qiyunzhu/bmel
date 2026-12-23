@@ -5,14 +5,12 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import numpy as np
 import pytest
-from skbio import DistanceMatrix, TreeNode
-from skbio.tree import bme as skbio_bme_tree
-from skbio.tree import spr as skbio_spr
-from skbio.tree._me import _root_from_treenode
+from bmel._c_bnni import bal_init_ad2_ad3_dense
 
 from bmel import (
     LazyDistanceMatrix,
@@ -22,10 +20,24 @@ from bmel import (
     bnni_dfree,
     bspr_dfree,
 )
-from bmel._c_bnni import bal_init_ad2_ad3_dense, bal_lengths_d2_f64
-from bmel._c_bspr import delta_r_bspr_search, precompute_ad2_and_dv, spr_apply
 
-DATA_DIR = Path("/home/drz/Dropbox/scikit-bio/align/data")
+try:
+    from skbio import DistanceMatrix, TreeNode
+    from skbio.tree import bme as skbio_bme_tree
+except ImportError:  # optional dependency
+    pytest.skip("scikit-bio is required for parity tests", allow_module_level=True)
+
+try:
+    from skbio.tree import spr as skbio_spr
+except ImportError:  # scikit-bio releases without the SPR search (e.g. 0.7.x)
+    skbio_spr = None
+
+requires_skbio_spr = pytest.mark.skipif(
+    skbio_spr is None,
+    reason="skbio.tree.spr is not available in the installed scikit-bio release",
+)
+
+DATA_DIR = Path(os.environ.get("BMEL_TEST_DATA_DIR", "tests/data"))
 
 
 def _make_random_dm(m: int, seed: int, dtype=np.float64) -> np.ndarray:
@@ -115,6 +127,7 @@ def _check_tree_array(tree: np.ndarray):
 # ---------------------------------------------------------------------------
 
 
+@requires_skbio_spr
 @pytest.mark.parametrize("m", [3, 4, 5, 8, 15, 35, 65])
 def test_exact_option_b_vs_skbio(m: int):
     dm = _make_yule_dm(m, seed=200 + m, noise=0.14)
@@ -147,24 +160,38 @@ def test_exact_option_b_lazy_dm_and_float32():
     dm_obj = DistanceMatrix(dm, ids=ids)
     start_tn = skbio_bme_tree(DistanceMatrix(_make_random_dm(m, seed=920), ids=ids))
 
-    ref_tn = skbio_spr(start_tn, dm_obj, balanced=True, neg_as_zero=False, parallel=False)
+    ref_tn = (
+        skbio_spr(start_tn, dm_obj, balanced=True, neg_as_zero=False, parallel=False)
+        if skbio_spr is not None
+        else None
+    )
 
     iu = np.triu_indices(m, k=1)
     ldm = LazyDistanceMatrix.from_condensed(dm[iu], layout="upper", ids=ids)
     obs_lz, st_lz = bspr_dfree(
         start_tn, ldm, max_dist=None, neg_as_zero=False, batch=False, parallel=True, threads=4, return_stats=True
     )
+    obs_dn, st_dn = bspr_dfree(
+        start_tn, dm_obj, max_dist=None, neg_as_zero=False, batch=False, parallel=False, return_stats=True
+    )
     assert st_lz["n_moves"] > 5
-    assert obs_lz.compare_rfd(ref_tn) == 0.0
-    np.testing.assert_allclose(_tree_len(obs_lz), _tree_len(ref_tn), rtol=1e-11, atol=1e-11)
+    assert st_lz["n_moves"] == st_dn["n_moves"]
+    assert obs_lz.compare_rfd(obs_dn) == 0.0
+    np.testing.assert_allclose(_tree_len(obs_lz), _tree_len(obs_dn), rtol=1e-11, atol=1e-11)
+    if ref_tn is not None:
+        assert obs_lz.compare_rfd(ref_tn) == 0.0
+        np.testing.assert_allclose(_tree_len(obs_lz), _tree_len(ref_tn), rtol=1e-11, atol=1e-11)
 
-    # float32 parity
+    # float32 parity (against float64 result, and against skbio when available)
     dm32 = DistanceMatrix(dm.astype(np.float32), ids=ids)
-    ref32 = skbio_spr(start_tn, dm32, balanced=True, neg_as_zero=False, parallel=False)
     obs32 = bspr_dfree(start_tn, dm32, max_dist=None, neg_as_zero=False, batch=False, parallel=False)
-    np.testing.assert_allclose(_tree_len(obs32), _tree_len(ref32), rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(_tree_len(obs32), _tree_len(obs_dn), rtol=1e-5, atol=1e-5)
+    if skbio_spr is not None:
+        ref32 = skbio_spr(start_tn, dm32, balanced=True, neg_as_zero=False, parallel=False)
+        np.testing.assert_allclose(_tree_len(obs32), _tree_len(ref32), rtol=1e-5, atol=1e-5)
 
 
+@requires_skbio_spr
 def test_comb_tree_heavy_light_exact():
     """Skewed caterpillar tree exercising deep stacks and bounded clade partition."""
     m = 100
@@ -343,6 +370,7 @@ def test_3rd_party_float32_tol_and_star():
 # ---------------------------------------------------------------------------
 
 
+@requires_skbio_spr
 @pytest.mark.skipif(not (DATA_DIR / "deblur.lt.phy").exists(), reason="local data missing")
 def test_real_deblur_bspr_vs_skbio():
     dm = DistanceMatrix.read(
