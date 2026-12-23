@@ -48,6 +48,8 @@ def _coerce_dm_input(dm, dtype=np.float64, allow_phylip_stream: bool = False):
             raise ValueError(
                 f"Expected {arr.shape[0]} taxon IDs, got {len(ids_t)}."
             )
+        if len(set(ids_t)) != len(ids_t):
+            raise ValueError("Distance matrix contains duplicate taxon IDs.")
         arr = _as_c_symmetric(arr)
         return arr, ids_t, arr.dtype
 

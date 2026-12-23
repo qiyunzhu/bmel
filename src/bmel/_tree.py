@@ -15,6 +15,79 @@ import numpy as np
 from ._io import _flatten_tree_root, read_newick, write_newick
 
 
+def _validate_topology(topo: np.ndarray, m: int) -> None:
+    """Validate a flattened ``(2m - 3, 4)`` binary tree topology in :math:`O(m)` time.
+
+    Native engines index the topology array with Cython bounds checking disabled,
+    so malformed node/taxon indices, inconsistent parent/sibling pointers, cycles,
+    or disconnected components must be rejected before reaching those kernels.
+    Raises ``ValueError`` with a diagnostic message if ``topo`` is not a valid
+    strictly bifurcating unrooted binary tree rooted at row ``0``.
+    """
+    n = 2 * m - 3
+    if topo.ndim != 2 or topo.shape != (n, 4):
+        raise ValueError(
+            f"Expected topology shape ({n}, 4) for {m} taxa, got {topo.shape}."
+        )
+    if not np.issubdtype(topo.dtype, np.integer):
+        raise ValueError(f"Topology array must have an integer dtype, got {topo.dtype}.")
+    if int(topo.min()) < 0 or int(topo.max()) >= n:
+        raise ValueError(
+            f"Topology contains node or taxon index outside [0, {n})."
+        )
+
+    left = topo[:, 0]
+    right = topo[:, 1]
+    parent = topo[:, 2]
+    sibling = topo[:, 3]
+
+    is_leaf = left == 0
+    if is_leaf[0] or right[0] == 0:
+        raise ValueError("Topology row 0 (root taxon) must have two child subtrees.")
+    if left[0] == right[0]:
+        raise ValueError("Topology root has identical left and right children.")
+
+    leaf_taxa = right[1:][is_leaf[1:]]
+    if leaf_taxa.size != m - 1 or not np.array_equal(
+        np.sort(leaf_taxa), np.arange(1, m)
+    ):
+        raise ValueError(
+            "Topology leaves must reference each taxon 1..m-1 exactly once."
+        )
+
+    inner = ~is_leaf
+    inner_nodes = np.flatnonzero(inner)
+    l_in = left[inner]
+    r_in = right[inner]
+    if np.any(r_in == 0) or np.any(l_in == r_in):
+        raise ValueError(
+            "Each internal topology node must have two distinct non-zero children."
+        )
+    if not (
+        np.array_equal(parent[l_in], inner_nodes)
+        and np.array_equal(parent[r_in], inner_nodes)
+        and np.array_equal(sibling[l_in], r_in)
+        and np.array_equal(sibling[r_in], l_in)
+    ):
+        raise ValueError("Topology parent/sibling pointers are inconsistent.")
+
+    seen = np.zeros(n, dtype=bool)
+    stack = [0]
+    visited = 0
+    while stack:
+        u = stack.pop()
+        if seen[u]:
+            raise ValueError("Topology contains a cycle or a shared subtree.")
+        seen[u] = True
+        visited += 1
+        lft = int(left[u])
+        if lft != 0:
+            stack.append(lft)
+            stack.append(int(right[u]))
+    if visited != n:
+        raise ValueError("Topology is disconnected (unreachable nodes from root).")
+
+
 class Tree:
     """Standalone unrooted binary phylogenetic tree returned by ``bmel``.
 
@@ -68,6 +141,7 @@ class Tree:
             raise ValueError(
                 f"Expected lengths shape ({2 * m - 3},), got {self.lengths.shape}."
             )
+        _validate_topology(self.topology, m)
 
     @property
     def n_taxa(self) -> int:

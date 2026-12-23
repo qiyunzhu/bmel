@@ -304,6 +304,9 @@ def _bme_dfree(
         B = (n_bb + 3) // 2
         if B > m:
             raise ValueError(f"Backbone has {B} taxa, exceeding distance matrix size {m}.")
+        from ._tree import _validate_topology
+
+        _validate_topology(bb, B)
         tree[:n_bb] = bb
         ad2_bb, lens_bb, init_L, ord_bb, sz_bb, dp_bb = _compute_tree_ad2(
             dm,

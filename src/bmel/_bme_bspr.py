@@ -56,8 +56,8 @@ def _parse_tol(tol: float) -> float:
     if isinstance(tol, (bool, np.bool_)):
         raise TypeError("`tol` must be a non-negative number.")
     val = float(tol)
-    if not (val >= 0.0):
-        raise ValueError("`tol` must be non-negative.")
+    if not (math.isfinite(val) and val >= 0.0):
+        raise ValueError(f"`tol` must be a non-negative finite number, got {tol!r}.")
     return val
 
 
@@ -305,13 +305,27 @@ def _bspr_dfree(
     if m < 3:
         raise ValueError(f"BSPR requires at least 3 taxa, got {m}.")
 
+    from ._tree import _validate_topology
+
+    tree = np.ascontiguousarray(tree, dtype=np.intp)
     n = tree.shape[0]
     if n != 2 * m - 3:
         raise ValueError(f"Tree has {n} nodes, expected 2*m - 3 = {2 * m - 3}.")
+    _validate_topology(tree, m)
 
     if lens is None:
         lens = np.empty(n, dtype=dtype)
-
+    else:
+        if not isinstance(lens, np.ndarray):
+            raise TypeError("`lens` must be a 1D C-contiguous NumPy array or None.")
+        if lens.ndim != 1 or lens.shape[0] != n:
+            raise ValueError(f"`lens` must have shape ({n},), got {lens.shape}.")
+        if lens.dtype != np.dtype(dtype):
+            raise ValueError(
+                f"`lens` dtype {lens.dtype} does not match distance matrix dtype {np.dtype(dtype)}."
+            )
+        if not lens.flags["C_CONTIGUOUS"] or not lens.flags["WRITEABLE"]:
+            raise ValueError("`lens` must be a writeable C-contiguous array.")
     max_t = get_num_threads()
     avail_threads = max_t if threads is None else min(int(threads), max_t)
     if avail_threads <= 1 or not parallel:
@@ -331,6 +345,15 @@ def _bspr_dfree(
     if order is None:
         order = np.empty(n, dtype=np.intp)
         preorder_tree(tree, order, index, stack)
+    else:
+        order = np.ascontiguousarray(order, dtype=np.intp)
+        if order.ndim != 1 or order.shape[0] != n:
+            raise ValueError(f"`order` must have shape ({n},), got {order.shape}.")
+        ref_order = np.empty(n, dtype=np.intp)
+        ref_index = np.empty(n, dtype=np.intp)
+        preorder_tree(tree, ref_order, ref_index, stack)
+        if not np.array_equal(order, ref_order):
+            raise ValueError("`order` must equal the preorder traversal of `tree`.")
 
     # Validate delta_r_init usability before reindexing
     use_delta_r_once = False

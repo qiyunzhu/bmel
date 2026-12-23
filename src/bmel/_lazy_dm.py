@@ -92,6 +92,11 @@ def _resolve_threads(threads: int | None) -> int:
 
 def _as_c_symmetric(arr: np.ndarray, dtype=None) -> np.ndarray:
     """Return a C-contiguous 2D float32/float64 view of a symmetric matrix without copying F-order."""
+    if np.issubdtype(arr.dtype, np.complexfloating):
+        raise TypeError(
+            f"Complex distance matrices are not supported (got dtype {arr.dtype}); "
+            "cast to float32 or float64 explicitly."
+        )
     if dtype is not None:
         dt = np.dtype(dtype)
         if arr.dtype == dt:
